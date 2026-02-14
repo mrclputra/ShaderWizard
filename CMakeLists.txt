@@ -12,7 +12,7 @@ add_subdirectory("${EXT_DIR}/glfw")
 add_subdirectory("${EXT_DIR}/glm")
 add_subdirectory("${EXT_DIR}/nfd")
 
-add_executable(ShaderWizard "src/main.cpp" ${GLAD_SOURCE})
+add_executable(ShaderWizard "src/main.cpp" "src/shader.cpp" ${GLAD_SOURCE})
 
 target_include_directories(ShaderWizard PRIVATE "${EXT_DIR}/glad/include")
 target_compile_definitions(ShaderWizard PRIVATE SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders/")

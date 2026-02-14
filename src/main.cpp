@@ -1,70 +1,55 @@
 #include <iostream>
-#include <fstream>
-#include <string>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <nfd.h>
 
+#include "shader.h"
+
 #define WINDOW_WIDTH 1600
 #define WINDOW_HEIGHT 900
 
-std::string readFileToString(const std::string& filepath) {
-	std::ifstream file(filepath);
-	std::string fileContent = "";
-	std::string line;
+float mouseYaw = 0.0f;
+float mousePitch = 0.0f;
+float cameraPosX = 0.0f;
+float cameraPosY = 0.0f;
+float cameraPosZ = 2.0f;
+float moveSpeed = 2.0f;
+double lastX = WINDOW_WIDTH / 2.0;
+double lastY = WINDOW_HEIGHT / 2.0;
+bool mousePressed = false;
 
-	if (file.is_open()) {
-		while (std::getline(file, line)) {
-			fileContent += line + "\n";
-		}
-		file.close();
+static void mouse_button_callback(GLFWwindow* window, int button, int action, int mods) {
+	if (button == GLFW_MOUSE_BUTTON_LEFT) {
+		mousePressed = (action == GLFW_PRESS);
 	}
-
-	return fileContent;
+}
+void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
+	glViewport(0, 0, width, height);
 }
 
-GLuint compileShader(GLenum type, const std::string& source) {
-	GLuint shader = glCreateShader(type);
-	const char* src = source.c_str();
-	glShaderSource(shader, 1, &src, NULL);
-	glCompileShader(shader);
-
-	GLint success;
-	glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-	if (!success) {
-		char infoLog[512];
-		glGetShaderInfoLog(shader, 512, NULL, infoLog);
-		std::cerr << "Shader compilation failed:\n" << infoLog << std::endl;
+void mouse_callback(GLFWwindow* window, double xpos, double ypos) {
+	if (!mousePressed) {
+		lastX = xpos;
+		lastY = ypos;
+		return;
 	}
 
-	return shader;
+	float xoffset = (float)(xpos - lastX) * 0.005f;
+	float yoffset = (float)(ypos - lastY) * 0.005f;
+	lastX = xpos;
+	lastY = ypos;
+
+	mouseYaw += xoffset;
+	mousePitch += yoffset;
+	if (mousePitch > 1.5f) mousePitch = 1.5f;
+	if (mousePitch < -1.5f) mousePitch = -1.5f;
 }
 
-GLuint createShaderProgram(const std::string& vertPath, const std::string& fragPath) {
-	std::string vertSource = readFileToString(vertPath);
-	std::string fragSource = readFileToString(fragPath);
-
-	GLuint vertShader = compileShader(GL_VERTEX_SHADER, vertSource);
-	GLuint fragShader = compileShader(GL_FRAGMENT_SHADER, fragSource);
-
-	GLuint program = glCreateProgram();
-	glAttachShader(program, vertShader);
-	glAttachShader(program, fragShader);
-	glLinkProgram(program);
-
-	GLint success;
-	glGetProgramiv(program, GL_LINK_STATUS, &success);
-	if (!success) {
-		char infoLog[512];
-		glGetProgramInfoLog(program, 512, NULL, infoLog);
-		std::cerr << "Program linking failed:\n" << infoLog << std::endl;
-	}
-
-	glDeleteShader(vertShader);
-	glDeleteShader(fragShader);
-
-	return program;
+void scroll_callback(GLFWwindow* window, double xoffset, double yoffset) {
+	moveSpeed += (float)yoffset * 0.2f;
+	if (moveSpeed < 0.1f) moveSpeed = 0.1f;
+	if (moveSpeed > 10.0f) moveSpeed = 10.0f;
 }
 
 int main() {
@@ -109,7 +94,10 @@ int main() {
 	glfwSetWindowPos(window, xpos, ypos);
 
 	glfwMakeContextCurrent(window);
-	glfwSetWindowUserPointer(window, nullptr);
+	glfwSetCursorPosCallback(window, mouse_callback);
+	glfwSetMouseButtonCallback(window, mouse_button_callback);
+	glfwSetScrollCallback(window, scroll_callback);
+	glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
 
 	glfwSwapInterval(0);
 
@@ -133,13 +121,60 @@ int main() {
 	glGenVertexArrays(1, &vao);
 	glBindVertexArray(vao);
 
+	GLint timeLocation = glGetUniformLocation(shaderProgram, "iTime");
+	GLint yawLocation = glGetUniformLocation(shaderProgram, "iYaw");
+	GLint pitchLocation = glGetUniformLocation(shaderProgram, "iPitch");
+	GLint cameraPosLocation = glGetUniformLocation(shaderProgram, "iCameraPos");
+
+	float lastFrameTime = 0.0f;
+
 	while (!glfwWindowShouldClose(window)) {
+		float time = (float)glfwGetTime();
+		float deltaTime = time - lastFrameTime;
+		lastFrameTime = time;
+
+		float cosYaw = cos(mouseYaw);
+		float sinYaw = sin(mouseYaw);
+
+		float forwardX = sinYaw;
+		float forwardZ = -cosYaw;
+		float rightX = cosYaw;
+		float rightZ = sinYaw;
+
+		// flycam controls
+		if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) {
+			cameraPosX += forwardX * moveSpeed * deltaTime;
+			cameraPosZ += forwardZ * moveSpeed * deltaTime;
+		}
+		if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) {
+			cameraPosX -= forwardX * moveSpeed * deltaTime;
+			cameraPosZ -= forwardZ * moveSpeed * deltaTime;
+		}
+		if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) {
+			cameraPosX -= rightX * moveSpeed * deltaTime;
+			cameraPosZ -= rightZ * moveSpeed * deltaTime;
+		}
+		if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) {
+			cameraPosX += rightX * moveSpeed * deltaTime;
+			cameraPosZ += rightZ * moveSpeed * deltaTime;
+		}
+		if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) {
+			cameraPosY += moveSpeed * deltaTime;
+		}
+		if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) {
+			cameraPosY -= moveSpeed * deltaTime;
+		}
+
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		glViewport(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT);
 		glClearColor(0.05f, 0.05f, 0.05f, 1.0f);
 		glClear(GL_COLOR_BUFFER_BIT);
 
 		glUseProgram(shaderProgram);
+		glUniform1f(timeLocation, time);
+		glUniform1f(yawLocation, mouseYaw);
+		glUniform1f(pitchLocation, mousePitch);
+		glUniform3f(cameraPosLocation, cameraPosX, cameraPosY, cameraPosZ);
 		glBindVertexArray(vao);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 
